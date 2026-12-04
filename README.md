@@ -46,6 +46,11 @@ Mapping applies the gain directly:
   the virtual port. Stream Deck dial turns are converted to the same CC.
 - The bridge sends the actual gain back to the knob on CC 82 so the knob stays
   in sync when the level is changed elsewhere.
+- The macOS volume keys and volume slider work too. The MHLink audio driver
+  shows the monitor level as the device volume but does not apply a volume set
+  from macOS, so the menu bar app watches the device volume and turns each
+  macOS change into a 1 dB step in that direction (2 or 3 dB from the menu),
+  whatever size macOS asked for. A key press would otherwise be 5 dB.
 
 `release-templates/README.html` has the full end-user setup, including the
 Grid Editor steps.

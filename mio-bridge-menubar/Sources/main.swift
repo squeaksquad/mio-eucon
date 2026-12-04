@@ -14,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var gridKnobControlMenuItem: NSMenuItem!
     private var gridStepMenuItems: [String: NSMenuItem] = [:]
     private var startOnLoginMenuItem: NSMenuItem!
+    private var systemVolumeMenuItem: NSMenuItem!
+    private var systemVolumeStepMenuItems: [String: NSMenuItem] = [:]
+    private let volumeForwarder = VolumeForwarder()
     private var bridgeDir: String = ""
     private var gridDir: String = ""
     private var menuLogPath: String {
@@ -38,6 +41,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var gridLevelStepDb: String {
         UserDefaults.standard.string(forKey: "GridLevelStepDb") ?? "1.5"
     }
+    private var systemVolumeEnabled: Bool {
+        UserDefaults.standard.object(forKey: "SystemVolumeControlEnabled") as? Bool ?? true
+    }
+    private var systemVolumeStepDb: String {
+        UserDefaults.standard.string(forKey: "SystemVolumeStepDb") ?? "1"
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -53,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         log("statusItem created button=\(statusItem.button != nil)")
 
         buildMenu()
+        volumeForwarder.log = { [weak self] message in self?.log(message) }
+        applySystemVolumeSettings()
         refreshStatus()
         timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
@@ -72,6 +83,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Start Bridge", action: #selector(startBridge), keyEquivalent: "s"))
         menu.addItem(NSMenuItem(title: "Restart Bridge", action: #selector(restartBridge), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Stop Bridge", action: #selector(stopBridge), keyEquivalent: ""))
+        menu.addItem(.separator())
+
+        systemVolumeMenuItem = NSMenuItem(title: "macOS Volume Controls Monitor Level", action: #selector(toggleSystemVolume), keyEquivalent: "")
+        menu.addItem(systemVolumeMenuItem)
+        menu.addItem(makeSystemVolumeStepMenu())
         menu.addItem(.separator())
 
         useGridMenuItem = NSMenuItem(title: "Use Intech Grid", action: #selector(toggleUseGrid), keyEquivalent: "")
@@ -152,7 +168,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (value, item) in gridStepMenuItems {
             item.state = value == gridLevelStepDb ? .on : .off
         }
+        systemVolumeMenuItem?.state = systemVolumeEnabled ? .on : .off
+        for (value, item) in systemVolumeStepMenuItems {
+            item.state = value == systemVolumeStepDb ? .on : .off
+        }
         startOnLoginMenuItem?.state = isStartOnLoginEnabled() ? .on : .off
+    }
+
+    private func makeSystemVolumeStepMenu() -> NSMenuItem {
+        let item = NSMenuItem(title: "macOS Volume Step", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for value in ["1", "2", "3"] {
+            let stepItem = NSMenuItem(title: "\(value) dB", action: #selector(selectSystemVolumeStep(_:)), keyEquivalent: "")
+            stepItem.representedObject = value
+            submenu.addItem(stepItem)
+            systemVolumeStepMenuItems[value] = stepItem
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    private func applySystemVolumeSettings() {
+        volumeForwarder.stepDb = Double(systemVolumeStepDb) ?? 1
+        if systemVolumeEnabled {
+            volumeForwarder.start()
+        } else {
+            volumeForwarder.stop()
+        }
+    }
+
+    @objc private func toggleSystemVolume() {
+        UserDefaults.standard.set(!systemVolumeEnabled, forKey: "SystemVolumeControlEnabled")
+        applySystemVolumeSettings()
+        refreshStatus()
+    }
+
+    @objc private func selectSystemVolumeStep(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(value, forKey: "SystemVolumeStepDb")
+        applySystemVolumeSettings()
+        refreshStatus()
     }
 
     private func makeGridStepMenu() -> NSMenuItem {

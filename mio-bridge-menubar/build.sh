@@ -26,7 +26,9 @@ export MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET"
 swiftc \
   -target "$SWIFT_TARGET" \
   "$ROOT/mio-bridge-menubar/Sources/main.swift" \
+  "$ROOT/mio-bridge-menubar/Sources/VolumeForwarder.swift" \
   -framework AppKit \
+  -framework CoreAudio \
   -o "$MACOS/MIO Bridge"
 
 swift "$ROOT/mio-bridge-menubar/Sources/generate_icon.swift" "$ICON_PNG"
