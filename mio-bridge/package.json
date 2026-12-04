@@ -1,0 +1,17 @@
+{
+  "name": "mio-bridge",
+  "version": "0.1.0",
+  "description": "Passive bridge daemon between MIOConsole3d/EuControl and Stream Deck+",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test:pcap": "node test/parse-pcap.js"
+  },
+  "dependencies": {
+    "pcap": "^3.1.0",
+    "ws": "^8.17.1"
+  }
+}

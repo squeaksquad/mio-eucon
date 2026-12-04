@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MIO Monitor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: #d0d0d0;
+      background: #1e1e1e;
+      padding: 12px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+
+    label {
+      width: 70px;
+      flex-shrink: 0;
+      color: #888;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    select,
+    input {
+      flex: 1;
+      background: #2c2c2c;
+      color: #e0e0e0;
+      border: 1px solid #444;
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-size: 13px;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      outline: none;
+    }
+
+    input { cursor: text; }
+    select:focus,
+    input:focus { border-color: #4a9eff; }
+
+    .hint {
+      margin: -4px 0 10px 78px;
+      color: #777;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .hidden { display: none; }
+
+    .status {
+      margin-top: 14px;
+      padding: 8px 10px;
+      background: #2a2a2a;
+      border-radius: 5px;
+      font-size: 11px;
+      color: #666;
+      line-height: 1.5;
+    }
+
+    .status b { color: #aaa; }
+
+    .dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      margin-right: 5px;
+      background: #444;
+    }
+    .dot.connected { background: #1a9e55; }
+
+    optgroup { color: #888; font-size: 11px; }
+    option   { color: #e0e0e0; }
+  </style>
+</head>
+<body>
+
+  <div id="selectSettings">
+  <div class="row">
+    <label>Type</label>
+    <select id="typeSelect">
+      <option value="">-- select --</option>
+      <option value="source">Source</option>
+      <option value="output">Output</option>
+      <option value="control">Control</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <label>Name</label>
+    <select id="nameSelect" disabled>
+      <option value="">-- select type first --</option>
+    </select>
+  </div>
+  </div>
+
+  <div id="levelSettings" class="hidden">
+    <div class="row">
+      <label>Min dB</label>
+      <input id="visualMinDb" type="number" min="-144" max="24" step="0.5" value="-96">
+    </div>
+
+    <div class="row">
+      <label>Max dB</label>
+      <input id="visualMaxDb" type="number" min="-144" max="24" step="0.5" value="-10">
+    </div>
+
+    <div class="hint">
+      Sets only the Stream Deck indicator range. It does not change MIOConsole level scaling.
+    </div>
+
+    <div class="row">
+      <label>Step</label>
+      <select id="levelStepDb">
+        <option value="0.5">0.5 dB</option>
+        <option value="1">1 dB</option>
+        <option value="1.5">1.5 dB</option>
+        <option value="2">2 dB</option>
+        <option value="3">3 dB</option>
+      </select>
+    </div>
+
+    <div class="hint">
+      Sets how much each Stream Deck knob notch changes the monitor level.
+    </div>
+  </div>
+
+  <div class="status" id="status">
+    <span class="dot" id="bridgeDot"></span>
+    <span id="statusText">Connecting to mio-bridge…</span>
+  </div>
+
+  <script>
+    // ── State ─────────────────────────────────────────────────────────────────
+    let ws         = null;
+    let piUUID     = null;
+    let actionId   = null;
+    let sources    = [];
+    let outputs    = [];
+    const DEFAULT_VISUAL_MIN_DB = -96;
+    const DEFAULT_VISUAL_MAX_DB = -10;
+    const DEFAULT_LEVEL_STEP_DB = 1;
+
+    let settings   = {
+      paramType: '',
+      paramName: '',
+      visualMinDb: DEFAULT_VISUAL_MIN_DB,
+      visualMaxDb: DEFAULT_VISUAL_MAX_DB,
+      levelStepDb: DEFAULT_LEVEL_STEP_DB,
+    };
+    let bridgeOk   = false;
+
+    const selectSettingsEl = document.getElementById('selectSettings');
+    const levelSettingsEl = document.getElementById('levelSettings');
+    const typeEl   = document.getElementById('typeSelect');
+    const nameEl   = document.getElementById('nameSelect');
+    const visualMinEl = document.getElementById('visualMinDb');
+    const visualMaxEl = document.getElementById('visualMaxDb');
+    const levelStepEl = document.getElementById('levelStepDb');
+    const dotEl    = document.getElementById('bridgeDot');
+    const statusEl = document.getElementById('statusText');
+
+    // ── Stream Deck PI bootstrap ──────────────────────────────────────────────
+    window.connectElgatoStreamDeckSocket = function(port, uuid, event, info, actionInfo) {
+      piUUID   = uuid;
+      const parsedActionInfo = safeJson(actionInfo, {});
+      actionId = parsedActionInfo.action ?? '';
+      applySettings(extractSettings(parsedActionInfo));
+      updateVisibleSettings();
+
+      ws = new WebSocket('ws://localhost:' + port);
+
+      ws.onopen = () => {
+        // Register as property inspector
+        send({ event, uuid });
+        // Request current sources/outputs from the plugin.
+        // The plugin may not be registered yet on first open, so we also
+        // set up a retry loop (cleared once we get a real response).
+        requestOptions();
+        retryTimer = setInterval(() => {
+          if (!bridgeOk) requestOptions();
+        }, 2000);
+      };
+
+      ws.onmessage = (msg) => {
+        const data = JSON.parse(msg.data);
+
+        if (data.event === 'didReceiveSettings') {
+          applySettings(data.payload?.settings ?? {});
+        }
+
+        if (data.event === 'sendToPropertyInspector') {
+          const p = data.payload ?? {};
+          sources  = p.sources ?? [];
+          outputs  = p.outputs ?? [];
+          if (p.settings) applySettings(p.settings);
+
+          if (p.bridgeOk || sources.length > 0 || outputs.length > 0) {
+            // Got real data — stop retrying
+            bridgeOk = true;
+            clearInterval(retryTimer);
+            dotEl.classList.add('connected');
+            statusEl.textContent =
+              sources.length + ' sources  ·  ' + outputs.length + ' outputs discovered';
+          } else {
+            // Plugin is alive but bridge has no data yet
+            dotEl.style.background = '#c47a00';
+            statusEl.textContent = 'Bridge connected — waiting for MIOConsole3d…';
+          }
+          rebuildNameSelect();
+        }
+      };
+    };
+
+    let retryTimer = null;
+
+    function requestOptions() {
+      if (actionId === 'com.bryand.mio-monitor.level') return;
+      send({ event: 'sendToPlugin', context: piUUID, payload: { type: 'getOptions' } });
+    }
+
+    function send(obj) {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    }
+
+    // ── Settings ──────────────────────────────────────────────────────────────
+    function safeJson(value, fallback) {
+      try {
+        return JSON.parse(value ?? '');
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function extractSettings(actionInfo) {
+      return actionInfo?.payload?.settings ?? actionInfo?.settings ?? {};
+    }
+
+    function applySettings(s) {
+      settings = {
+        paramType: s.paramType ?? '',
+        paramName: s.paramName ?? '',
+        paramIndex: Number.isInteger(s.paramIndex) ? s.paramIndex : -1,
+        visualMinDb: numberOrDefault(s.visualMinDb, DEFAULT_VISUAL_MIN_DB),
+        visualMaxDb: numberOrDefault(s.visualMaxDb, DEFAULT_VISUAL_MAX_DB),
+        levelStepDb: numberOrDefault(s.levelStepDb, DEFAULT_LEVEL_STEP_DB),
+      };
+      typeEl.value = settings.paramType;
+      visualMinEl.value = settings.visualMinDb;
+      visualMaxEl.value = settings.visualMaxDb;
+      levelStepEl.value = String(settings.levelStepDb);
+      updateVisibleSettings();
+      rebuildNameSelect();
+    }
+
+    function updateVisibleSettings() {
+      const isLevel = actionId === 'com.bryand.mio-monitor.level';
+      selectSettingsEl.classList.toggle('hidden', isLevel);
+      levelSettingsEl.classList.toggle('hidden', !isLevel);
+      if (isLevel) {
+        dotEl.classList.add('connected');
+        statusEl.textContent = 'Level display scale';
+      }
+    }
+
+    function numberOrDefault(value, fallback) {
+      const n = typeof value === 'number' ? value : parseFloat(value);
+      return Number.isFinite(n) ? n : fallback;
+    }
+
+    // ── Type dropdown opened — good moment to refresh options ────────────────
+    typeEl.addEventListener('focus', () => {
+      if (!bridgeOk) requestOptions();
+    });
+
+    // ── Type dropdown changed ─────────────────────────────────────────────────
+    typeEl.addEventListener('change', () => {
+      settings.paramType = typeEl.value;
+      settings.paramName = '';
+      settings.paramIndex = -1;
+      // Re-request options; plugin is definitely registered by the time
+      // the user has interacted with the dropdown
+      requestOptions();
+      send({ event: 'sendToPlugin', context: piUUID, payload: { paramType: settings.paramType, paramName: '', paramIndex: -1 } });
+      rebuildNameSelect();
+    });
+
+    // ── Name dropdown changed ─────────────────────────────────────────────────
+    nameEl.addEventListener('change', () => {
+      settings.paramName = nameEl.value;
+      const opt = nameEl.selectedOptions[0];
+      const idx = opt && opt.dataset.index !== undefined ? parseInt(opt.dataset.index, 10) : -1;
+      settings.paramIndex = Number.isInteger(idx) ? idx : -1;
+      send({ event: 'sendToPlugin', context: piUUID, payload: {
+        paramName: settings.paramName, paramIndex: settings.paramIndex,
+      } });
+    });
+
+    visualMinEl.addEventListener('change', sendLevelScale);
+    visualMaxEl.addEventListener('change', sendLevelScale);
+    levelStepEl.addEventListener('change', sendLevelScale);
+
+    function sendLevelScale() {
+      settings.visualMinDb = numberOrDefault(visualMinEl.value, DEFAULT_VISUAL_MIN_DB);
+      settings.visualMaxDb = numberOrDefault(visualMaxEl.value, DEFAULT_VISUAL_MAX_DB);
+      settings.levelStepDb = numberOrDefault(levelStepEl.value, DEFAULT_LEVEL_STEP_DB);
+      send({
+        event: 'sendToPlugin',
+        context: piUUID,
+        payload: {
+          visualMinDb: settings.visualMinDb,
+          visualMaxDb: settings.visualMaxDb,
+          levelStepDb: settings.levelStepDb,
+        },
+      });
+    }
+
+    // ── Rebuild name dropdown from type + discovered lists ────────────────────
+    function rebuildNameSelect() {
+      const type    = settings.paramType;
+      const current = settings.paramName;
+      const list    = type === 'source' ? sources : type === 'output' ? outputs : type === 'control' ? ['Mono'] : [];
+
+      nameEl.innerHTML = '';
+      nameEl.disabled  = list.length === 0;
+
+      if (list.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = type ? '(no ' + type + 's discovered yet)' : '-- select type first --';
+        nameEl.appendChild(opt);
+        return;
+      }
+
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = '-- select ' + type + ' --';
+      nameEl.appendChild(placeholder);
+
+      list.forEach((name, i) => {
+        const opt = document.createElement('option');
+        opt.value       = name;
+        opt.textContent = name;
+        if (type === 'source' || type === 'output') opt.dataset.index = String(i);
+        nameEl.appendChild(opt);
+      });
+
+      // Prefer the stored name while it still exists (survives reordering);
+      // if it's gone (renamed) fall back to the stored slot index.
+      if (current && list.includes(current)) {
+        nameEl.value = current;
+      } else if (
+        (type === 'source' || type === 'output') &&
+        Number.isInteger(settings.paramIndex) &&
+        settings.paramIndex >= 0 && settings.paramIndex < list.length
+      ) {
+        nameEl.selectedIndex = settings.paramIndex + 1; // +1 for the placeholder
+        settings.paramName = nameEl.value;
+        send({ event: 'sendToPlugin', context: piUUID, payload: {
+          paramName: settings.paramName, paramIndex: settings.paramIndex,
+        } });
+      }
+    }
+  </script>
+</body>
+</html>

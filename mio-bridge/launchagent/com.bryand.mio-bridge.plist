@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.bryand.mio-bridge</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <!-- Replace /usr/local/bin/node with `which node` on your machine -->
+    <string>/usr/local/bin/node</string>
+    <!-- Replace this path with the absolute path to your mio-bridge directory -->
+    <string>__MIO_BRIDGE_DIR__/src/index.js</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__MIO_BRIDGE_DIR__</string>
+
+  <!-- Run on login and keep running (restart on crash) -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <!-- Throttle rapid restart loops -->
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <!-- Log stdout/stderr to ~/Library/Logs/mio-bridge/ -->
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/mio-bridge/stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/mio-bridge/stderr.log</string>
+
+  <!-- Environment: inherit user PATH so `node` is found -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
+    <!-- Route level commands through MIOConsole3d's native MIDI mapping
+         (grid-bridge's "MIO Bridge" virtual port) instead of the ramped
+         EUCON fader emulation. Requires the MC Gain mapping described in
+         the README. Set to 0 to fall back to the EUCON level path. -->
+    <key>MIO_NATIVE_LEVEL</key>
+    <string>1</string>
+  </dict>
+</dict>
+</plist>

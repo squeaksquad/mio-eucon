@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>MIO EUCON Bridge Setup</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; line-height: 1.45; max-width: 760px; margin: 40px auto; padding: 0 24px; color: #1f2933; }
+    h1 { font-size: 28px; }
+    h2 { margin-top: 28px; font-size: 18px; }
+    code { background: #eef2f7; padding: 2px 5px; border-radius: 4px; }
+    li { margin: 8px 0; }
+    .note { background: #fff8db; padding: 12px 14px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>MIO EUCON Bridge</h1>
+  <p>This installs a menu bar app and a Stream Deck plugin for controlling MIOConsole3d monitor sources, outputs, mute, dim, mono, and level.</p>
+
+  <h2>Install</h2>
+  <ol>
+    <li>Drag <b>MIO Bridge.app</b> into your <b>Applications</b> folder.</li>
+    <li>Open <b>MIO Bridge</b> from Applications. You should see a circled <b>M</b> in the menu bar.</li>
+    <li>From the menu bar icon, choose <b>Install/Reinstall LaunchAgent</b>.</li>
+    <li>Double-click <b>Install Stream Deck Plugin.command</b>.</li>
+    <li>Open MIOConsole3d, EuControl, and Stream Deck.</li>
+  </ol>
+
+  <h2>Monitor Level Mapping (MIOConsole3d)</h2>
+  <p>Monitor level is controlled through MIOConsole3d's own MIDI mapping (instant, no ramp). The bridge publishes a virtual MIDI source named <b>MIO Bridge</b>; map it once:</p>
+  <ol>
+    <li>In MIOConsole3d, open the <b>External Controller Mapping List</b>.</li>
+    <li>Add (or edit) a mapping for <b>Monitor &gt; MC &gt; Gain</b>.</li>
+    <li>Set <b>Port: MIO Bridge</b>, <b>Channel: 1</b>, <b>Type: CC</b>, <b>Index: 40</b>, <b>Mode: Set</b>.</li>
+    <li>Set <b>Min: -97</b> and <b>Max: 30</b>. The -97 is intentional: it makes each MIDI step exactly 1.00&nbsp;dB, so every display shows the same whole-dB value.</li>
+  </ol>
+  <p class="note">If the <b>MIO Bridge</b> port isn't listed, make sure the bridge is running (green M in the menu bar), then reopen the dialog or restart MIOConsole3d. Re-select the port after any bridge reinstall/restart — MIOConsole3d binds the specific port instance, and a restarted bridge creates a new one. Symptom of a stale binding: the Stream&nbsp;Deck dial updates its own display but the console doesn't move (a hardware knob mapped through the bridge stops working too).</p>
+
+  <h2>Intech Grid Knob (optional)</h2>
+  <p>If you use an Intech Grid VSN1R as a monitor controller:</p>
+  <ol>
+    <li>Quit Grid Editor if it's running, then copy <code>vsn1r-grid-config.json</code> (included alongside this README) into <code>~/Documents/grid-userdata/configs/</code>. That folder is created the first time Grid Editor runs — launch it once first if the folder doesn't exist yet.</li>
+    <li>Open Grid Editor. <b>VSN1R MIO Monitor Controller</b> appears under <b>My Configs</b> in the left sidebar.</li>
+    <li>Select it, click <b>Load Profile</b> on the module, then click <b>Store</b> (top center) to write it to the module's memory — without Store, the config is lost when the module loses power.</li>
+    <li>The knob sends absolute CC40 (channel 1) which the bridge forwards to the same <b>MIO Bridge</b> mapping; the knob press sends CC40 on channel 2 — map that to <b>Monitor &gt; MC &gt; Mute</b> (Toggle) from the <b>Grid</b> port.</li>
+    <li>The bridge echoes the actual gain back to the knob so its position stays in sync when the level is changed elsewhere.</li>
+    <li>Source and output names on the module's screen are pushed live by the bridge — rename something in MIOConsole3d's Monitor section and the screen follows within a few seconds. No Grid Editor edits needed after the initial Store.</li>
+  </ol>
+
+  <h2>Stream Deck Setup</h2>
+  <ol>
+    <li>In Stream Deck, find <b>MIO Monitor</b> in the actions list.</li>
+    <li>Drag <b>Source / Output</b> onto Stream Deck keys.</li>
+    <li>Click each key and choose Source, Output, or Control, then pick the name.</li>
+    <li>Drag the monitor knob action onto a Stream Deck+ dial for level, mute, dim, and mono feedback.</li>
+  </ol>
+
+  <h2>Menu Bar App</h2>
+  <ul>
+    <li>Green circled M: bridge is running.</li>
+    <li>Red circled M: bridge is stopped.</li>
+    <li>Use <b>Start on Login</b> if you want the menu app to open automatically.</li>
+    <li>Use <b>Restart Bridge</b> if Stream Deck stops seeing MIOConsole.</li>
+  </ul>
+
+  <h2>Troubleshooting</h2>
+  <p>If something breaks, double-click <b>Collect Logs.command</b>. It creates a zip on your Desktop that you can send for support.</p>
+
+  <p class="note">This tool expects MIOConsole3d and EuControl to be installed and working on the same Mac.</p>
+</body>
+</html>

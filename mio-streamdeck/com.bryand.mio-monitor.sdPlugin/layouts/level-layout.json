@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/layout.json",
+  "id": "com.bryand.mio-monitor.level.layout",
+  "items": [
+    {
+      "key": "title",
+      "type": "text",
+      "rect": [8, 4, 184, 24],
+      "font": { "size": 18, "weight": 700 },
+      "alignment": "center"
+    },
+    {
+      "key": "indicator",
+      "type": "bar",
+      "rect": [8, 34, 184, 24],
+      "value": 50,
+      "subtype": 4,
+      "border_w": 0
+    },
+    {
+      "key": "value",
+      "type": "text",
+      "rect": [8, 66, 184, 30],
+      "font": { "size": 24, "weight": 700 },
+      "alignment": "center"
+    }
+  ]
+}

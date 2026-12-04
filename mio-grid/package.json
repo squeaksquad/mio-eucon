@@ -1,0 +1,16 @@
+{
+  "name": "mio-grid",
+  "version": "0.1.0",
+  "description": "Bridges mio-bridge WebSocket state to Intech Grid VSN1R via MIDI CC",
+  "main": "grid-bridge.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node grid-bridge.js"
+  },
+  "dependencies": {
+    "midi": "^2.0.0",
+    "ws": "^8.17.1"
+  }
+}

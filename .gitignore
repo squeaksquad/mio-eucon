@@ -1,0 +1,29 @@
+# Build output
+dist/
+release/
+.build/
+node_modules/
+
+# Compiled helper binaries (build with the build.sh next to each)
+mio-bridge/surface-proxy-probe/surface-proxy-probe
+mio-bridge/sdk-probe/eucon-probe
+
+# Runtime state and captures
+mio-bridge/cache/
+*.pcap
+*.pcapng
+*.log
+
+# Signing material
+*.cer
+*.certSigningRequest
+*.p12
+*.mobileprovision
+
+# Not part of the public source
+mio-bridge/sdk-probe/
+streamdeck-patch-ideas/
+
+# Local tooling / OS
+.claude/
+.DS_Store

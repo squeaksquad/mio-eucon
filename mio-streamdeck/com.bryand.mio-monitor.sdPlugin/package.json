@@ -1,0 +1,10 @@
+{
+  "name": "com.bryand.mio-monitor",
+  "version": "1.0.0",
+  "description": "Stream Deck+ plugin for MIOConsole3d monitor control",
+  "main": "plugin.js",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "ws": "^8.17.1"
+  }
+}

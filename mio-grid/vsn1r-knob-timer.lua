@@ -1,0 +1,5 @@
+-- SUPERSEDED (2026-07): element 8's timer event never fires, so this LED code
+-- was dead. Knob-arc + key LEDs are now driven from the LCD draw event — see
+-- vsn1r-draw.lua / vsn1r-display.lua. Element 8 event 6 in
+-- vsn1r-grid-config.json is now a bare --[[tick]]. Old code for reference:
+-- n=self:element_index();v=math.floor(lb*100/127);self:encoder_value(v);led_value(n,2,lb*2);led_value(n,1,mu and 255 or 0)

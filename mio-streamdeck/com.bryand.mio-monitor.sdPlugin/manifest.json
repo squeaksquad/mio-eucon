@@ -1,0 +1,74 @@
+{
+  "Name": "MIO Monitor",
+  "Version": "1.0.0",
+  "Author": "Bryan DiMaio",
+  "Description": "Monitor controller for MIOConsole3d — source/output selection and level control via mio-bridge.",
+  "Category": "MIO Monitor",
+  "CategoryIcon": "images/category",
+  "Icon": "images/plugin-icon",
+  "CodePath": "plugin.js",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [{ "Platform": "mac", "MinimumVersion": "10.15" }],
+  "Nodejs": { "Version": "20" },
+
+  "Actions": [
+    {
+      "Name": "Source / Output",
+      "UUID": "com.bryand.mio-monitor.select",
+      "Icon": "images/action-select",
+      "Tooltip": "Assign to a source or output. Lights up when active.",
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/state-inactive" },
+        { "Image": "images/state-active"   }
+      ],
+      "PropertyInspectorPath": "ui/property-inspector.html",
+      "SupportedInMultiActions": false
+    },
+    {
+      "Name": "Level / Mute",
+      "UUID": "com.bryand.mio-monitor.level",
+      "Icon": "images/action-level",
+      "Tooltip": "Rotate to adjust level. Press to toggle mute. Tap screen for dim, hold screen for mono.",
+      "Controllers": ["Encoder"],
+      "States": [
+        { "Image": "images/action-level" }
+      ],
+      "Encoder": {
+        "layout": "layouts/level-layout.json",
+        "TriggerDescription": {
+          "Rotate": "Adjust monitor level",
+          "Push":   "Toggle mute",
+          "Touch":  "Tap dim / hold mono"
+        }
+      },
+      "PropertyInspectorPath": "ui/property-inspector.html",
+      "SupportedInMultiActions": false
+    },
+    {
+      "Name": "Mute",
+      "UUID": "com.bryand.mio-monitor.mute",
+      "Icon": "images/action-select",
+      "Tooltip": "Toggle monitor mute. Lights up when muted.",
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/state-inactive" },
+        { "Image": "images/state-active"   }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Dim",
+      "UUID": "com.bryand.mio-monitor.dim",
+      "Icon": "images/action-select",
+      "Tooltip": "Toggle monitor dim. Lights up when dimmed.",
+      "Controllers": ["Keypad"],
+      "States": [
+        { "Image": "images/state-inactive" },
+        { "Image": "images/state-active"   }
+      ],
+      "SupportedInMultiActions": true
+    }
+  ]
+}
