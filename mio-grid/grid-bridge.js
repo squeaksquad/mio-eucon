@@ -1,4 +1,7 @@
 'use strict';
+const fs        = require('fs');
+const os        = require('os');
+const path      = require('path');
 const WebSocket = require('ws');
 const midi      = require('midi');
 
@@ -83,6 +86,78 @@ const state = {
 const knob = {
   lastIgnoredValue: null,
 };
+
+// ── Key assignment ────────────────────────────────────────────────────────────
+// By default the four source keys select Monitor Controller sources 0-3 and
+// the three output keys select outputs 0-2, in console order. MIOConsole3d
+// appends new sources at the end, so to put a different one on a key, list
+// the wanted items per key (by name, or by 0-based console index) in
+//   ~/Library/Application Support/MIO Bridge/grid-keys.json
+//   { "sourceKeys": ["Main", "7.1.4", "REF", "AVR"],
+//     "outputKeys": ["Atmos", "2.1", "Atmos Gate"] }
+// (the menu bar app's "Grid Source Keys" / "Grid Output Keys" menus write
+// this file). A null/missing/unknown entry leaves that key on its default.
+// The device still thinks in positions: the bridge pushes names and the
+// active index in this remapped order, so LCD labels and key LEDs follow
+// along without any change to the Grid profile. The file is re-read when it
+// changes; no restart needed.
+const SOURCE_KEY_COUNT = 4;
+const OUTPUT_KEY_COUNT = 3;
+// Only output slots 0-2 can be EUCON-commanded (see KEY_NOTE_BASE comment).
+const OUTPUT_COMMANDABLE = 3;
+const GRID_KEYS_FILE = process.env.MIO_GRID_KEYS_FILE
+  || path.join(os.homedir(), 'Library', 'Application Support', 'MIO Bridge', 'grid-keys.json');
+
+function loadKeyConfig(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (_) {
+    return { sourceKeys: [], outputKeys: [] }; // no file: console order
+  }
+  try {
+    const parsed = JSON.parse(text);
+    const list = (name) => {
+      const keys = parsed[name] ?? [];
+      if (!Array.isArray(keys)) throw new Error(`"${name}" must be an array`);
+      return keys;
+    };
+    const config = { sourceKeys: list('sourceKeys'), outputKeys: list('outputKeys') };
+    console.log(`[keys] ${file}: ${JSON.stringify(config)}`);
+    return config;
+  } catch (err) {
+    console.warn(`[keys] ignoring ${file}: ${err.message}`);
+    return { sourceKeys: [], outputKeys: [] };
+  }
+}
+
+// order[position] = console index (-1 = nothing on that key). Positions
+// 0..keyCount-1 are the keys; the remaining items follow in console order.
+function computeKeyOrder(items, wanted, keyCount) {
+  const keys = new Array(keyCount).fill(-1);
+  const used = new Set();
+  for (let k = 0; k < keyCount; k++) {
+    const want = wanted[k];
+    const idx = typeof want === 'string' ? items.indexOf(want)
+      : Number.isInteger(want) ? want : -1;
+    if (idx >= 0 && idx < items.length && !used.has(idx)) {
+      keys[k] = idx;
+      used.add(idx);
+    }
+  }
+  for (let k = 0; k < keyCount; k++) {
+    if (keys[k] < 0 && k < items.length && !used.has(k)) {
+      keys[k] = k;
+      used.add(k);
+    }
+  }
+  const rest = items.map((_, i) => i).filter(i => !used.has(i));
+  return rest.length ? keys.concat(rest) : keys;
+}
+
+let keyConfig = loadKeyConfig(GRID_KEYS_FILE);
+const sourceOrder = () => computeKeyOrder(state.sources, keyConfig.sourceKeys, SOURCE_KEY_COUNT);
+const outputOrder = () => computeKeyOrder(state.outputs, keyConfig.outputKeys, OUTPUT_KEY_COUNT);
 
 // ── MIDI output ───────────────────────────────────────────────────────────────
 const midiOut = new midi.Output();
@@ -256,11 +331,19 @@ function flushKnobDelta() {
 // Key press -> EUCON-commanded selection via ws-server (same path as the
 // Stream Deck). velocity 0 = release, ignored.
 function handleKeyPress(element) {
-  const msg = element < 4
-    ? { type: 'setSource', index: element }
-    : element < 7
-      ? { type: 'setOutput', index: element - 4 }
+  const msg = element < SOURCE_KEY_COUNT
+    ? { type: 'setSource', index: sourceOrder()[element] }
+    : element < SOURCE_KEY_COUNT + OUTPUT_KEY_COUNT
+      ? { type: 'setOutput', index: outputOrder()[element - SOURCE_KEY_COUNT] }
       : { type: 'setDim' };
+  if (msg.type !== 'setDim' && !(msg.index >= 0)) {
+    console.warn(`[midi] key ${element} has nothing assigned; ignored.`);
+    return;
+  }
+  if (msg.type === 'setOutput' && msg.index >= OUTPUT_COMMANDABLE) {
+    console.warn(`[midi] key ${element}: output slot ${msg.index} cannot be EUCON-commanded; ignored.`);
+    return;
+  }
   if (bridgeWs?.readyState !== WebSocket.OPEN) {
     console.warn(`[midi] key ${element} pressed but bridge is disconnected; ignored.`);
     return;
@@ -316,12 +399,15 @@ midiIn.on('message', (_deltaTime, message) => {
 // ── State → MIDI ──────────────────────────────────────────────────────────────
 function flushState() {
   // Source index
+  // Position in the key order, not the console index (see sourceOrder)
   const srcIdx = state.sources.indexOf(state.source);
-  sendCC(CC.SOURCE_INDEX, srcIdx >= 0 ? srcIdx : 127);
+  const srcPos = srcIdx >= 0 ? sourceOrder().indexOf(srcIdx) : -1;
+  sendCC(CC.SOURCE_INDEX, srcPos >= 0 ? srcPos : 127);
 
   // Output index
   const dstIdx = state.outputs.indexOf(state.output);
-  sendCC(CC.OUTPUT_INDEX, dstIdx >= 0 ? dstIdx : 127);
+  const dstPos = dstIdx >= 0 ? outputOrder().indexOf(dstIdx) : -1;
+  sendCC(CC.OUTPUT_INDEX, dstPos >= 0 ? dstPos : 127);
 
   // Level bar — use levelRaw (0-760) when available, fall back to dB
   const raw = state.levelRaw;
@@ -403,9 +489,14 @@ function scheduleGridNameSync() {
   nameSyncDebounceTimer = setTimeout(runGridNameSync, NAME_SYNC_DEBOUNCE_MS);
 }
 
+fs.watchFile(GRID_KEYS_FILE, { interval: 1000 }, () => {
+  keyConfig = loadKeyConfig(GRID_KEYS_FILE);
+  runGridNameSync();
+});
+
 function runGridNameSync() {
   if (!state.sources.length && !state.outputs.length) return; // no data yet
-  const signature = JSON.stringify({ sources: state.sources, outputs: state.outputs });
+  const signature = JSON.stringify({ sources: state.sources, outputs: state.outputs, keyConfig });
   if (signature === lastNameSignature) return;
   lastNameSignature = signature;
   pushNamesToGrid();
@@ -453,8 +544,9 @@ function sendName(slot, text) {
 }
 
 function pushNamesToGrid() {
-  const sources = state.sources.slice(0, NAME_SLOTS_FULL);
-  const outputs = state.outputs.slice(0, NAME_SLOTS_FULL);
+  // Names go out in key order so the device's positional tables match
+  const sources = sourceOrder().slice(0, NAME_SLOTS_FULL).map(i => state.sources[i]);
+  const outputs = outputOrder().slice(0, NAME_SLOTS_FULL).map(i => state.outputs[i]);
 
   for (let i = 0; i < NAME_SLOTS_FULL; i++) {
     sendName(i, sanitizeName(sources[i]).slice(0, NAME_FULL_MAX));
@@ -463,6 +555,7 @@ function pushNamesToGrid() {
   for (let i = 0; i < 4; i++) {
     sendName(16 + i, sources[i] != null ? shortCode(sources[i]) : '');
   }
+  flushState(); // active-source position may have moved with the order
   for (let i = 0; i < 3; i++) {
     sendName(24 + i, outputs[i] != null ? shortCode(outputs[i]) : '');
   }

@@ -5,7 +5,22 @@ private let bridgeLabel = "com.bryand.mio-bridge"
 private let gridLabel = "com.bryand.mio-grid"
 private let menuAppName = "MIO Bridge"
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+// Which Monitor Controller source/output each VSN1R key selects. Stored in
+// grid-keys.json, which grid-bridge.js watches and applies live (see the
+// "Key assignment" comment there; the fallback rules here mirror its
+// computeKeyOrder).
+private enum GridKeyKind: String {
+    case source = "sourceKeys"
+    case output = "outputKeys"
+
+    var keyCount: Int { self == .source ? 4 : 3 }
+    var menuTitle: String { self == .source ? "Grid Source Keys" : "Grid Output Keys" }
+    var consoleListKey: String { self == .source ? "sources" : "destinations" }
+    // Only output slots 0-2 can be EUCON-commanded.
+    var selectableCount: Int { self == .source ? Int.max : 3 }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var menu: NSMenu!
     private var statusMenuItem: NSMenuItem!
@@ -13,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var useGridMenuItem: NSMenuItem!
     private var gridKnobControlMenuItem: NSMenuItem!
     private var gridStepMenuItems: [String: NSMenuItem] = [:]
+    private var gridKeysMenus: [GridKeyKind: NSMenu] = [:]
     private var startOnLoginMenuItem: NSMenuItem!
     private var systemVolumeMenuItem: NSMenuItem!
     private var systemVolumeStepMenuItems: [String: NSMenuItem] = [:]
@@ -95,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         gridKnobControlMenuItem = NSMenuItem(title: "Grid Controls Monitor Level", action: #selector(toggleGridKnobControl), keyEquivalent: "")
         menu.addItem(gridKnobControlMenuItem)
         menu.addItem(makeGridStepMenu())
+        menu.addItem(makeGridKeysMenu(.source))
+        menu.addItem(makeGridKeysMenu(.output))
         menu.addItem(NSMenuItem(title: "Start Grid Bridge", action: #selector(startGridBridge), keyEquivalent: "g"))
         menu.addItem(NSMenuItem(title: "Restart Grid Bridge", action: #selector(restartGridBridge), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Stop Grid Bridge", action: #selector(stopGridBridge), keyEquivalent: ""))
@@ -228,6 +246,139 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         item.submenu = submenu
         return item
+    }
+
+    // MARK: Grid key assignment
+
+    private var gridKeysPath: String {
+        NSString(string: "~/Library/Application Support/MIO Bridge/grid-keys.json").expandingTildeInPath
+    }
+
+    private func makeGridKeysMenu(_ kind: GridKeyKind) -> NSMenuItem {
+        let item = NSMenuItem(title: kind.menuTitle, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.delegate = self
+        gridKeysMenus[kind] = submenu
+        item.submenu = submenu
+        return item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let kind = gridKeysMenus.first(where: { $0.value === menu })?.key else { return }
+        menu.removeAllItems()
+        let names = consoleMonitorNames(kind)
+        guard !names.isEmpty else {
+            let empty = NSMenuItem(title: "No MIOConsole3d monitor config found", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+            return
+        }
+
+        let keys = effectiveGridKeys(kind, names: names)
+        for key in 0..<kind.keyCount {
+            let current = keys[key]
+            let keyItem = NSMenuItem(title: "Key \(key + 1): \(current >= 0 ? names[current] : "None")", action: nil, keyEquivalent: "")
+            let choices = NSMenu()
+            for (index, name) in names.enumerated() where index < kind.selectableCount {
+                let choice = NSMenuItem(title: name, action: #selector(selectGridKey(_:)), keyEquivalent: "")
+                choice.representedObject = [kind.rawValue, key, index] as [Any]
+                choice.state = index == current ? .on : .off
+                choices.addItem(choice)
+            }
+            keyItem.submenu = choices
+            menu.addItem(keyItem)
+        }
+        menu.addItem(.separator())
+        let reset = NSMenuItem(title: "Reset to Console Order", action: #selector(resetGridKeys(_:)), keyEquivalent: "")
+        reset.representedObject = kind.rawValue
+        menu.addItem(reset)
+    }
+
+    // Source/output names in console order, from the same MIOConsole3d
+    // preferences file the bridge reads (mio-bridge/src/monitor-config.js).
+    private func consoleMonitorNames(_ kind: GridKeyKind) -> [String] {
+        let dir = NSString(string: "~/Library/Preferences/MIOConsole3d").expandingTildeInPath
+        let fm = FileManager.default
+        let newest = (try? fm.contentsOfDirectory(atPath: dir))?
+            .filter { $0.hasPrefix("MHMonitorControlCfg-") && $0.hasSuffix(".json") }
+            .map { "\(dir)/\($0)" }
+            .max { a, b in
+                let da = (try? fm.attributesOfItem(atPath: a)[.modificationDate] as? Date) ?? .distantPast
+                let db = (try? fm.attributesOfItem(atPath: b)[.modificationDate] as? Date) ?? .distantPast
+                return da < db
+            }
+        guard let newest,
+              let data = fm.contents(atPath: newest),
+              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = config[kind.consoleListKey] as? [[String: Any]] else { return [] }
+        return entries.compactMap { $0["!name"] as? String }.filter { !$0.isEmpty }
+    }
+
+    private func loadGridKeyConfig() -> [String: Any] {
+        guard let data = FileManager.default.contents(atPath: gridKeysPath),
+              let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return config
+    }
+
+    // Console index on each key (-1 = none): configured entries first, then
+    // any unresolved key falls back to its own position.
+    private func effectiveGridKeys(_ kind: GridKeyKind, names: [String]) -> [Int] {
+        let wanted = loadGridKeyConfig()[kind.rawValue] as? [Any] ?? []
+        var keys = [Int](repeating: -1, count: kind.keyCount)
+        var used = Set<Int>()
+        for key in 0..<kind.keyCount where key < wanted.count {
+            let index: Int
+            if let name = wanted[key] as? String {
+                index = names.firstIndex(of: name) ?? -1
+            } else {
+                index = wanted[key] as? Int ?? -1
+            }
+            if index >= 0 && index < names.count && !used.contains(index) {
+                keys[key] = index
+                used.insert(index)
+            }
+        }
+        for key in 0..<kind.keyCount where keys[key] < 0 && key < names.count && !used.contains(key) {
+            keys[key] = key
+            used.insert(key)
+        }
+        return keys
+    }
+
+    @objc private func selectGridKey(_ sender: NSMenuItem) {
+        guard let info = sender.representedObject as? [Any], info.count == 3,
+              let kind = (info[0] as? String).flatMap(GridKeyKind.init(rawValue:)),
+              let key = info[1] as? Int, let index = info[2] as? Int else { return }
+        let names = consoleMonitorNames(kind)
+        guard index < names.count else { return }
+        var keys = effectiveGridKeys(kind, names: names)
+        // Picking something that is already on another key swaps the two.
+        if let other = keys.firstIndex(of: index), other != key {
+            keys[other] = keys[key]
+        }
+        keys[key] = index
+        writeGridKeys(kind, keys.map { $0 >= 0 ? names[$0] as Any : NSNull() })
+    }
+
+    @objc private func resetGridKeys(_ sender: NSMenuItem) {
+        guard let kind = (sender.representedObject as? String).flatMap(GridKeyKind.init(rawValue:)) else { return }
+        writeGridKeys(kind, nil)
+    }
+
+    private func writeGridKeys(_ kind: GridKeyKind, _ keys: [Any]?) {
+        var config = loadGridKeyConfig()
+        config[kind.rawValue] = keys
+        do {
+            let data = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys])
+            try FileManager.default.createDirectory(
+                atPath: NSString(string: gridKeysPath).deletingLastPathComponent,
+                withIntermediateDirectories: true
+            )
+            try data.write(to: URL(fileURLWithPath: gridKeysPath), options: .atomic)
+            log("grid keys \(kind.rawValue) = \(keys.map { "\($0)" } ?? "console order")")
+        } catch {
+            showCommandAlert(title: "Could not save Grid key assignment", output: error.localizedDescription)
+        }
     }
 
     private func log(_ message: String) {
