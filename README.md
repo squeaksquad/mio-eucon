@@ -52,6 +52,29 @@ Mapping applies the gain directly:
   macOS change into a 1 dB step in that direction (2 or 3 dB from the menu),
   whatever size macOS asked for. A key press would otherwise be 5 dB.
 
+## Grid key assignment
+
+By default the four VSN1R source keys select the first four Monitor Controller
+sources and the three output keys the first three outputs, in console order.
+MIOConsole3d adds new sources at the end of its list, so the menu bar app has
+two menus for putting a different one on a key:
+
+- **Grid Source Keys** and **Grid Output Keys** show each key with the
+  console's current source or output names and a checkmark on the one
+  assigned. Picking one that is already on another key swaps the two.
+  **Reset to Console Order** restores the default.
+- A change applies within about a second, without restarting the Grid bridge.
+  The bridge sends names and the active selection to the VSN1R in key order,
+  so the LCD labels and key LEDs follow without a Grid profile change.
+- Any source can go on a source key. Only the first three console outputs can
+  go on an output key, because the bridge can only command those three output
+  slots over EUCON.
+- Assignments are stored by name in
+  `~/Library/Application Support/MIO Bridge/grid-keys.json`, for example
+  `{ "sourceKeys": ["Main", "7.1.4", "REF", "AVR"] }`. An entry can also be a
+  0-based console index. A missing or unknown entry, such as a source that was
+  renamed in MIOConsole3d, leaves that key on its default.
+
 `release-templates/README.html` has the full end-user setup, including the
 Grid Editor steps.
 

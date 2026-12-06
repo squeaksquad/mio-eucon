@@ -24,5 +24,7 @@ The menu bar item is labelled `MIO`. It can:
 - open the log folder
 - open `stdout.log` or `stderr.log`
 - tail both logs in Terminal
+- assign which source or output each VSN1R key selects (**Grid Source Keys**,
+  **Grid Output Keys**)
 
 Quitting the menu app does not stop the bridge.

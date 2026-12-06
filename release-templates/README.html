@@ -44,6 +44,7 @@
     <li>The knob sends absolute CC40 (channel 1) which the bridge forwards to the same <b>MIO Bridge</b> mapping; the knob press sends CC40 on channel 2 — map that to <b>Monitor &gt; MC &gt; Mute</b> (Toggle) from the <b>Grid</b> port.</li>
     <li>The bridge echoes the actual gain back to the knob so its position stays in sync when the level is changed elsewhere.</li>
     <li>Source and output names on the module's screen are pushed live by the bridge — rename something in MIOConsole3d's Monitor section and the screen follows within a few seconds. No Grid Editor edits needed after the initial Store.</li>
+    <li>The four source keys select the first four sources and the three output keys the first three outputs, in MIOConsole3d's order. To put a different one on a key, use <b>Grid Source Keys</b> or <b>Grid Output Keys</b> in the menu bar menu (see below).</li>
   </ol>
 
   <h2>Stream Deck Setup</h2>
@@ -61,6 +62,7 @@
     <li>Use <b>Start on Login</b> if you want the menu app to open automatically.</li>
     <li>Use <b>Restart Bridge</b> if Stream Deck stops seeing MIOConsole.</li>
     <li><b>macOS Volume Controls Monitor Level</b> (on by default) makes the keyboard volume keys and the macOS volume slider move the monitor level, one step per key press. Set the step with <b>macOS Volume Step</b> (1, 2 or 3&nbsp;dB). The menu bar app must be running, and the level mapping above must be set up.</li>
+    <li><b>Grid Source Keys</b> and <b>Grid Output Keys</b> choose which source or output each VSN1R key selects. Each key lists the current names from MIOConsole3d with a checkmark on the one assigned; picking one that is already on another key swaps the two, and <b>Reset to Console Order</b> restores the default. A change applies within about a second and the module's screen and key lights follow. Any source can go on a source key; only the first three outputs can go on an output key. Assignments are stored by name, so if you rename a source or output in MIOConsole3d, pick it again.</li>
   </ul>
 
   <h2>Troubleshooting</h2>
