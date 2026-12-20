@@ -2,8 +2,11 @@ These are the VSN1R Grid module event scripts, kept in sync with
 mio-grid/vsn1r-grid-config.json (the loadable Grid Editor profile — that file
 is the source of truth; import it via Grid Editor rather than pasting these).
 Each event block has an 899-character limit in Grid Editor (the 999 noted
-earlier was wrong). Current usage: setup 877, draw 849 — the setup event has
-only ~22 chars of headroom.
+earlier was wrong). Current usage: setup 881, draw 835 — the setup event has
+18 chars of headroom. CC83 carries an optional 4-bit source mask (`sm`, bits
+0-3, decoded with `B={1,2,4,8}` and `sm//B[i]%2>0` to avoid bitwise operators);
+CC70 resets `sm = B[x+1] or 0` so hosts that never send CC83 keep working
+unchanged.
 
 Level control is NATIVE MIDI, not EUCON: the knob (element 8, "VOLUME") is an
 absolute endless (0-127) sending CC40 ch1; grid-bridge forwards it to the
@@ -32,10 +35,11 @@ LCD SETUP EVENT (element 13):
 lcd_set_backlight(255)
 lcd=element[13]
 F=function(...)lcd:draw_area_filled(...)end;T=function(...)lcd:draw_text_fast(...)end
-sx=127;ox=127;lb=0;li=0;lt=0;ng=true;mu=false;dm=false;mo=false;ok=false;ni=0;nb=""
+G=function()event_trigger(0,6)end;B={1,2,4,8}
+sx=127;ox=127;sm=0;lb=0;li=0;lt=0;ni=0;ng=1;nb=""
 sn={};sf={};dn={};df={};nt={sf,df,sn,dn}
 k={0,0,0};w={255,255,255};c={90,195,239};p={122,42,245};g={43,215,30};gd={15,70,12};r={220,36,32};a={184,132,18}
-self.midirx_cb=function(self,h,e)local q,x=e[3],e[4]if h[1]==13 and e[2]==176 then if q==70 then sx=x;event_trigger(0,6) elseif q==71 then ox=x;event_trigger(0,6) elseif q==72 then lb=x;event_trigger(0,6) elseif q==73 then li=x elseif q==74 then lt=x elseif q==75 then ng=x<1 elseif q==76 then mu=x>63;event_trigger(0,6) elseif q==77 then dm=x>63;event_trigger(0,6) elseif q==78 then mo=x>63 elseif q==79 then ok=x>63 elseif q==80 then ni=x;nb="" elseif q==81 then if x>31 then nb=nb..string.char(x) else nt[ni//8+1][ni%8+1]=nb end elseif q==82 then element[8]:endless_value(x) end end end
+self.midirx_cb=function(_,h,e)local q,x,b=e[3],e[4],e[4]>63 if h[1]==13 and e[2]==176 then if q==70 then sx=x;sm=B[x+1]or 0;G() elseif q==71 then ox=x;G() elseif q==72 then lb=x;G() elseif q==73 then li=x elseif q==74 then lt=x elseif q==75 then ng=x==0 elseif q==76 then mu=b;G() elseif q==77 then dm=b;G() elseif q==78 then mo=b elseif q==79 then ok=b elseif q==80 then ni=x;nb="" elseif q==81 then if x>31 then nb=nb..string.char(x) else nt[ni//8+1][ni%8+1]=nb end elseif q==82 then element[8]:endless_value(x) elseif q==83 then sm=x;G() end end end
 F(0,0,319,239,k);lcd:draw_swap()
 
 LEDs are driven from the draw event below (element 8's timer event never
@@ -66,13 +70,12 @@ second, so LEDs self-heal within ~1 s of a module reboot.
 
 DRAW EVENT (element 13):
 F(0,0,319,239,k)
-for i=1,4 do x=8+(i-1)*77;if(i-1)==sx then F(x,9,x+67,54,c)end;z=sn[i]or"";T(z,x+33-#z*7,25,15,w)end
+for i=1,4 do x=8+(i-1)*77;local s=sm//B[i]%2>0;if s then F(x,9,x+67,54,c)end;led_value(i+9,2,s and 255 or 0);z=sn[i]or"";T(z,x+33-#z*7,25,15,w)end
 T(sf[sx+1]or"--",14,72,15,w)
 db=(ng and"-"or"")..li..(lt>0 and"."..lt or"").."dB";T(db,300-#db*30,72,32,mu and r or w)
 F(14,130,304,136,ok and gd or r);f=290*lb//127;if f>0 then F(14,130,14+f,136,mu and r or g)end
 T(df[ox+1]or"--",14,151,14,w);if mo then F(254,149,306,164,c);T("MONO",264,152,8,w)end;if mu then F(254,166,306,181,r);T("MUTE",264,169,8,w)end
-for i=1,3 do x=8+(i-1)*72;if(i-1)==ox then F(x,184,x+64,226,p)end;z=dn[i]or"";T(z,x+32-#z*7,202,15,w)end
+for i=1,3 do x=8+(i-1)*72;local s=(i-1)==ox;if s then F(x,184,x+64,226,p)end;led_value(i+13,2,s and 255 or 0);z=dn[i]or"";T(z,x+32-#z*7,202,15,w)end
 if dm then F(232,184,307,226,a);T("DIM",250,202,12,w)end
-for i=0,6 do led_value(i+10,2,(i<4 and i==sx or i>3 and i-4==ox)and 255 or 0)end
 for j=0,4 do led_value(j,2,lb*5>j*127 and 255 or 0);led_value(j,1,mu and 255 or 0)end;led_value(17,2,dm and 255 or 0)
 lcd:draw_swap()

@@ -16,8 +16,9 @@
 lcd_set_backlight(255)
 lcd=element[13]
 F=function(...)lcd:draw_area_filled(...)end;T=function(...)lcd:draw_text_fast(...)end
-sx=127;ox=127;lb=0;li=0;lt=0;ng=true;mu=false;dm=false;mo=false;ok=false;ni=0;nb=""
+G=function()event_trigger(0,6)end;B={1,2,4,8}
+sx=127;ox=127;sm=0;lb=0;li=0;lt=0;ni=0;ng=1;nb=""
 sn={};sf={};dn={};df={};nt={sf,df,sn,dn}
 k={0,0,0};w={255,255,255};c={90,195,239};p={122,42,245};g={43,215,30};gd={15,70,12};r={220,36,32};a={184,132,18}
-self.midirx_cb=function(self,h,e)local q,x=e[3],e[4]if h[1]==13 and e[2]==176 then if q==70 then sx=x;event_trigger(0,6) elseif q==71 then ox=x;event_trigger(0,6) elseif q==72 then lb=x;event_trigger(0,6) elseif q==73 then li=x elseif q==74 then lt=x elseif q==75 then ng=x<1 elseif q==76 then mu=x>63;event_trigger(0,6) elseif q==77 then dm=x>63;event_trigger(0,6) elseif q==78 then mo=x>63 elseif q==79 then ok=x>63 elseif q==80 then ni=x;nb="" elseif q==81 then if x>31 then nb=nb..string.char(x) else nt[ni//8+1][ni%8+1]=nb end elseif q==82 then element[8]:endless_value(x) end end end
+self.midirx_cb=function(_,h,e)local q,x,b=e[3],e[4],e[4]>63 if h[1]==13 and e[2]==176 then if q==70 then sx=x;sm=B[x+1]or 0;G() elseif q==71 then ox=x;G() elseif q==72 then lb=x;G() elseif q==73 then li=x elseif q==74 then lt=x elseif q==75 then ng=x==0 elseif q==76 then mu=b;G() elseif q==77 then dm=b;G() elseif q==78 then mo=b elseif q==79 then ok=b elseif q==80 then ni=x;nb="" elseif q==81 then if x>31 then nb=nb..string.char(x) else nt[ni//8+1][ni%8+1]=nb end elseif q==82 then element[8]:endless_value(x) elseif q==83 then sm=x;G() end end end
 F(0,0,319,239,k);lcd:draw_swap()
