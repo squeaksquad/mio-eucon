@@ -159,22 +159,53 @@ let keyConfig = loadKeyConfig(GRID_KEYS_FILE);
 const sourceOrder = () => computeKeyOrder(state.sources, keyConfig.sourceKeys, SOURCE_KEY_COUNT);
 const outputOrder = () => computeKeyOrder(state.outputs, keyConfig.outputKeys, OUTPUT_KEY_COUNT);
 
-// ── MIDI output ───────────────────────────────────────────────────────────────
+// ── Grid MIDI ports ───────────────────────────────────────────────────────────
+// The Grid is optional and hot-pluggable. This process also hosts the virtual
+// source that carries Stream Deck and macOS volume changes, so it must keep
+// running when no Grid is attached.
+const GRID_PORT_POLL_MS = 1000;
 const midiOut = new midi.Output();
 const midiIn = new midi.Input();
-let portIndex = -1;
-for (let i = 0; i < midiOut.getPortCount(); i++) {
-  if (midiOut.getPortName(i).includes(MIDI_PORT_NAME)) { portIndex = i; break; }
-}
-if (portIndex < 0) {
-  console.error(`[midi] Port "${MIDI_PORT_NAME}" not found. Available ports:`);
-  for (let i = 0; i < midiOut.getPortCount(); i++) {
-    console.error(`  ${i}: ${midiOut.getPortName(i)}`);
+midiIn.ignoreTypes(false, false, false);
+let gridOutOpen = false;
+let gridInOpen = false;
+
+function findPort(port) {
+  for (let i = 0; i < port.getPortCount(); i++) {
+    if (port.getPortName(i).includes(MIDI_PORT_NAME)) return i;
   }
-  process.exit(1);
+  return -1;
 }
-midiOut.openPort(portIndex);
-console.log(`[midi] Opened port ${portIndex}: ${midiOut.getPortName(portIndex)}`);
+
+// Open or close the Grid ports to match what is attached right now.
+function syncGridPorts() {
+  const outIndex = findPort(midiOut);
+  if (outIndex >= 0 && !gridOutOpen) {
+    midiOut.openPort(outIndex);
+    gridOutOpen = true;
+    console.log(`[midi] Opened port ${outIndex}: ${midiOut.getPortName(outIndex)}`);
+    // The module's RAM starts empty: send it everything now.
+    flushState();
+    lastNameSignature = null;
+    runGridNameSync();
+  } else if (outIndex < 0 && gridOutOpen) {
+    midiOut.closePort();
+    gridOutOpen = false;
+    console.log(`[midi] Port "${MIDI_PORT_NAME}" disconnected; waiting for it to return.`);
+  }
+
+  // The input port is always needed: key presses (notes 32-39) are routed
+  // through the bridge even when knob control and gain echo are off.
+  const inIndex = findPort(midiIn);
+  if (inIndex >= 0 && !gridInOpen) {
+    midiIn.openPort(inIndex);
+    gridInOpen = true;
+    console.log(`[midi] Listening on port ${inIndex}: ${midiIn.getPortName(inIndex)}`);
+  } else if (inIndex < 0 && gridInOpen) {
+    midiIn.closePort();
+    gridInOpen = false;
+  }
+}
 
 if (ENABLE_KNOB_CONTROL && ECHO_GAIN) {
   // Absolute knob values (echo mode) would be misread as relative deltas by
@@ -182,21 +213,6 @@ if (ENABLE_KNOB_CONTROL && ECHO_GAIN) {
   console.warn('[midi] MIO_GRID_ENABLE_KNOB_CONTROL and MIO_GRID_ECHO_GAIN are both set; these are mutually exclusive. Ignoring knob control.');
 }
 const knobControlActive = ENABLE_KNOB_CONTROL && !ECHO_GAIN;
-// The input port is always needed now: key presses (notes 32-39) are routed
-// through the bridge even when knob control and gain echo are off.
-{
-  let inputPortIndex = -1;
-  for (let i = 0; i < midiIn.getPortCount(); i++) {
-    if (midiIn.getPortName(i).includes(MIDI_PORT_NAME)) { inputPortIndex = i; break; }
-  }
-  if (inputPortIndex >= 0) {
-    midiIn.ignoreTypes(false, false, false);
-    midiIn.openPort(inputPortIndex);
-    console.log(`[midi] Listening on port ${inputPortIndex}: ${midiIn.getPortName(inputPortIndex)}`);
-  } else {
-    console.warn(`[midi] Input port "${MIDI_PORT_NAME}" not found; Grid key/knob input disabled.`);
-  }
-}
 if (!knobControlActive) {
   console.log('[midi] Grid knob control disabled (keys and display feedback remain active).');
 }
@@ -233,6 +249,7 @@ function handleLevelNudge(delta, stepDb) {
 }
 
 function sendCC(cc, value) {
+  if (!gridOutOpen) return;
   const clipped = Math.max(0, Math.min(127, Math.round(value)));
   midiOut.sendMessage([0xB0 | MIDI_CHANNEL, cc, clipped]);
   if (DEBUG_MIDI) console.log(`[midi] cc ${cc} = ${clipped}`);
@@ -495,6 +512,7 @@ fs.watchFile(GRID_KEYS_FILE, { interval: 1000 }, () => {
 });
 
 function runGridNameSync() {
+  if (!gridOutOpen) return; // pushed when the Grid is attached
   if (!state.sources.length && !state.outputs.length) return; // no data yet
   const signature = JSON.stringify({ sources: state.sources, outputs: state.outputs, keyConfig });
   if (signature === lastNameSignature) return;
@@ -544,6 +562,7 @@ function sendName(slot, text) {
 }
 
 function pushNamesToGrid() {
+  if (!gridOutOpen) return;
   // Names go out in key order so the device's positional tables match
   const sources = sourceOrder().slice(0, NAME_SLOTS_FULL).map(i => state.sources[i]);
   const outputs = outputOrder().slice(0, NAME_SLOTS_FULL).map(i => state.outputs[i]);
@@ -671,4 +690,7 @@ function logSnapshotIfChanged() {
   console.log(`[bridge] Outputs: ${JSON.stringify(state.outputs)}`);
 }
 
+syncGridPorts();
+if (!gridOutOpen) console.log(`[midi] Port "${MIDI_PORT_NAME}" not found; running without the Grid until it is plugged in.`);
+setInterval(syncGridPorts, GRID_PORT_POLL_MS);
 connect();

@@ -44,6 +44,8 @@ Mapping applies the gain directly:
   Set, Min -97, Max 30. That range makes one CC step exactly 1.00 dB.
 - The VSN1R knob sends absolute CC 40 on channel 1; the bridge forwards it to
   the virtual port. Stream Deck dial turns are converted to the same CC.
+- The Grid bridge must be running for any level control, but a Grid does not
+  have to be attached. It connects to one when it is plugged in.
 - The bridge sends the actual gain back to the knob on CC 82 so the knob stays
   in sync when the level is changed elsewhere.
 - The macOS volume keys and volume slider work too. The MHLink audio driver
