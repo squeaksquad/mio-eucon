@@ -164,11 +164,20 @@ const outputOrder = () => computeKeyOrder(state.outputs, keyConfig.outputKeys, O
 // source that carries Stream Deck and macOS volume changes, so it must keep
 // running when no Grid is attached.
 const GRID_PORT_POLL_MS = 1000;
+// A fast USB drop/re-enumeration can fall between two polls: the port name
+// never goes missing, but the open handle points at the dead endpoint and
+// feedback silently stops (seen 2026-12-23). The midi module does not expose
+// endpoint IDs, so rebind both ports periodically instead.
+const GRID_REBIND_MS = 5000;
+const GRID_INPUT_QUIET_MS = 1000; // don't rebind the input mid-gesture
 const midiOut = new midi.Output();
 const midiIn = new midi.Input();
 midiIn.ignoreTypes(false, false, false);
 let gridOutOpen = false;
 let gridInOpen = false;
+let lastOutBindAt = 0;
+let lastInBindAt = 0;
+let lastGridInputAt = 0;
 
 function findPort(port) {
   for (let i = 0; i < port.getPortCount(); i++) {
@@ -179,10 +188,12 @@ function findPort(port) {
 
 // Open or close the Grid ports to match what is attached right now.
 function syncGridPorts() {
+  const now = Date.now();
   const outIndex = findPort(midiOut);
   if (outIndex >= 0 && !gridOutOpen) {
     midiOut.openPort(outIndex);
     gridOutOpen = true;
+    lastOutBindAt = now;
     console.log(`[midi] Opened port ${outIndex}: ${midiOut.getPortName(outIndex)}`);
     // The module's RAM starts empty: send it everything now.
     flushState();
@@ -192,6 +203,10 @@ function syncGridPorts() {
     midiOut.closePort();
     gridOutOpen = false;
     console.log(`[midi] Port "${MIDI_PORT_NAME}" disconnected; waiting for it to return.`);
+  } else if (outIndex >= 0 && now - lastOutBindAt >= GRID_REBIND_MS) {
+    midiOut.closePort();
+    midiOut.openPort(outIndex);
+    lastOutBindAt = now;
   }
 
   // The input port is always needed: key presses (notes 32-39) are routed
@@ -200,10 +215,16 @@ function syncGridPorts() {
   if (inIndex >= 0 && !gridInOpen) {
     midiIn.openPort(inIndex);
     gridInOpen = true;
+    lastInBindAt = now;
     console.log(`[midi] Listening on port ${inIndex}: ${midiIn.getPortName(inIndex)}`);
   } else if (inIndex < 0 && gridInOpen) {
     midiIn.closePort();
     gridInOpen = false;
+  } else if (inIndex >= 0 && now - lastInBindAt >= GRID_REBIND_MS
+      && now - lastGridInputAt >= GRID_INPUT_QUIET_MS) {
+    midiIn.closePort();
+    midiIn.openPort(inIndex);
+    lastInBindAt = now;
   }
 }
 
@@ -372,6 +393,7 @@ function handleKeyPress(element) {
 
 let lastKnobInputAt = 0;
 midiIn.on('message', (_deltaTime, message) => {
+  lastGridInputAt = Date.now();
   const [status, number, value] = message;
   const command = status & 0xf0;
   const channel = status & 0x0f;
